@@ -670,9 +670,9 @@ $('hqChat').before(bar);
 const pitBindHint=document.createElement('div');pitBindHint.className='sub';pitBindHint.style.cssText='margin:8px 0 12px;padding:8px 10px;border:1px solid var(--ln);border-radius:8px';pitBindHint.textContent='PIT CONFIRM: press P after “Box, box”, or say “Hey Apex, pit confirmed”.';bar.after(pitBindHint);
 const pitOverlay=document.createElement('div');pitOverlay.id='pitConfirmOverlay';pitOverlay.setAttribute('role','status');pitOverlay.setAttribute('aria-live','polite');pitOverlay.innerHTML='<div class="pit-confirm-panel"><div class="pit-check">✓</div><small>PIT COMMITMENT REGISTERED</small><h2>PIT CONFIRMED</h2><p>Copy. Box is committed. Follow the in-game pit entry and speed-limit instructions.</p><div class="pit-sweep"></div><div class="pit-status-pill" id="pitOverlayStatus">WAITING FOR PIT ENTRY / TYRE CHANGE</div><p class="pit-small">This confirmation stays on screen until telemetry shows you have exited the pit lane after entering, or your tyre compound changes.</p></div>';document.body.appendChild(pitOverlay);
 
-const bridgeBase=()=>{const v=localStorage.getItem('apex_bridge')||location.hostname+':20780';return 'http://'+String(v).replace(/^https?:\/\//i,'').replace(/\/$/,'')};
-const set=document.createElement('details');set.className='hq-set';set.innerHTML='<summary>Voice &amp; AI settings</summary><label>OpenAI API key (kept in bridge memory)<input id="hqKey" type="password" placeholder="sk-proj-…" autocomplete="off"></label><label>OpenAI model<input id="hqModel" value="gpt-6"></label><button type="button" id="hqAiSave">SAVE &amp; TEST GPT CONNECTION</button><p id="hqAiStatus" role="status">API key is sent to the local APEX bridge and held in memory only. It is not written to browser storage or a file. API usage may incur charges.</p>';
-$('hqChat').after(set);$('hqModel').value=LS('hqModel')||'gpt-6';$('hqModel').onchange=e=>LS('hqModel',e.target.value.trim());$('hqAiSave').addEventListener('click',async()=>{const key=$('hqKey').value.trim(),status=$('hqAiStatus');if(!key){status.textContent='Enter an OpenAI API key first.';return}status.textContent='Testing bridge connection…';try{const r=await fetch(bridgeBase()+'/ai/config',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({apiKey:key,model:$('hqModel').value.trim()||'gpt-6'})});const d=await r.json();if(!r.ok||!d.saved)throw new Error(d.error||'Bridge rejected the settings');status.textContent='Key saved in bridge memory. Testing GPT…';const t=await fetch(bridgeBase()+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({message:'Reply with exactly: APEX GPT link online.',history:[]})});const td=await t.json();if(!t.ok||!td.reply)throw new Error(td.error||'OpenAI test failed');status.textContent='GPT ONLINE · '+(td.model||'OpenAI model')+' · '+td.reply;$('hqKey').value=''}catch(e){status.textContent='CONNECTION FAILED · '+(e.message||String(e))+' · Check bridge address, key, model access and API billing.'}});
+const bridgeBase=()=>{if(window.APEX_BASE)return window.APEX_BASE;const v=localStorage.getItem('apex_bridge')||location.hostname+':20780';return 'http://'+String(v).replace(/^https?:\/\//i,'').replace(/\/$/,'')};
+const set=document.createElement('details');set.className='hq-set';set.innerHTML='<summary>Voice &amp; AI settings</summary><label>OpenAI API key (kept in bridge memory)<input id="hqKey" type="password" placeholder="sk-proj-…" autocomplete="off"></label><label>OpenAI model<input id="hqModel" value="gpt-4.1"></label><button type="button" id="hqAiSave">SAVE &amp; TEST GPT CONNECTION</button><p id="hqAiStatus" role="status">API key is sent to the local APEX bridge and held in memory only. It is not written to browser storage or a file. API usage may incur charges.</p>';
+$('hqChat').after(set);$('hqModel').value=LS('hqModel')||'gpt-4.1';$('hqModel').onchange=e=>LS('hqModel',e.target.value.trim());$('hqAiSave').addEventListener('click',async()=>{const key=$('hqKey').value.trim(),status=$('hqAiStatus');if(!key){status.textContent='Enter an OpenAI API key first.';return}status.textContent='Testing bridge connection…';try{const r=await fetch(bridgeBase()+'/ai/config',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({apiKey:key,model:$('hqModel').value.trim()||'gpt-4.1'})});const d=await r.json();if(!r.ok||!d.saved)throw new Error(d.error||'Bridge rejected the settings');status.textContent='Key saved in bridge memory. Testing GPT…';const t=await fetch(bridgeBase()+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({message:'Reply with exactly: APEX GPT link online.',history:[]})});const td=await t.json();if(!t.ok||!td.reply)throw new Error(td.error||'OpenAI test failed');status.textContent='GPT ONLINE · '+(td.model||'OpenAI model')+' · '+td.reply;$('hqKey').value=''}catch(e){status.textContent='CONNECTION FAILED · '+(e.message||String(e))+' · Check bridge address, key, model access and API billing.'}});
 const fab=document.createElement('button');fab.id='callFab';fab.textContent='📞';fab.dataset.st='idle';fab.setAttribute('aria-label','Call race engineer');document.body.appendChild(fab);
 const bub=document.createElement('div');bub.id='fabTxt';document.body.appendChild(bub);let bt;
 const bubble=t=>{if(currentPage===0)return;bub.textContent=t;bub.classList.add('on');clearTimeout(bt);bt=setTimeout(()=>bub.classList.remove('on'),7000)};
@@ -748,6 +748,7 @@ function spoken(t){const nm={};S.cars.forEach(c=>{nm[ab(c)]=c.nm.split(' ').pop(
 function speak(t,cb,o={}){if(!synth||!t){cb&&cb();return}synth.cancel();beep(1300,.05);setSt('speaking');$('callLine').textContent='HQ: '+t;bubble('HQ: '+t);
  const parts=(spoken(t).match(/[^.!?]+[.!?]*/g)||[t]).map(x=>x.trim()).filter(Boolean);let i=0,done=0;
  const end=()=>{if(done)return;done=1;beep(900,.05);if(C.on){setSt('listening');if(!C.rec)setTimeout(startL,200)}else setSt('idle');cb&&cb()};
+ if(window.APEX_AI&&window.APEX_AI.say(spoken(t),end,o))return;
  const next=()=>{if(done)return;if(i>=parts.length)return end();const u=new SpeechSynthesisUtterance(parts[i++]);if(C.voice)u.voice=C.voice;u.lang=(C.voice&&C.voice.lang)||'en-GB';u.rate=o.urgent?1.14:+(LS('hqRate')||1.04);u.pitch=o.urgent?1.02:+(LS('hqPitch')||.95);u.onend=()=>setTimeout(next,i<parts.length?80:0);u.onerror=end;synth.speak(u)};
  next();if(C.on&&!C.rec)setTimeout(startL,100);setTimeout(()=>{if(!done&&!synth.speaking&&!synth.pending)end()},Math.max(6000,t.length*140))}
 function startL(){if(!C.on||!SR||C.rec)return;const r=new SR();r.lang='en-GB';r.continuous=true;r.interimResults=true;
@@ -814,10 +815,11 @@ function local(q){const c=hqSnapshot(),L=q.toLowerCase(),R=(s,sh)=>({say:S1(s),s
  return R(LS('hqKey')?"Sorry, I didn't catch that. Say it again?":"I can help with that. For a fully open-ended answer, connect the optional AI provider in Voice & AI settings; otherwise I can answer using my built-in responses and available race data.")}
 function runActs(s){const acts=[];s=s.replace(/<act>([^<]*)<\/act>/g,(m,x)=>{acts.push(x.trim());return''}).trim();acts.forEach(x=>{const[k,v='']=x.split(':');try{if(k==='nav')gotoPage(+v);else if(k==='select'){const c=S.cars.find(y=>ab(y)===v.trim().toUpperCase());if(c){sel=c.i;selSet=1;H=[];panels();drawMap()}}else if(k==='mode'){hqDirective.mode=v.trim();hqDirective.updatedAt=Date.now();decisionLock.streak=0;panels()}else if(k==='plan'){planSel=Math.max(0,'ABC'.indexOf(v.trim().toUpperCase()));planKey='';renderPitStrategy()}else if(k==='h2h'){const[p,q]=v.split(',').map(z=>S.cars.find(y=>ab(y)===z.trim().toUpperCase()));if(p&&q){h2h.a=p.i;h2h.b=q.i;gotoPage(3)}}}catch(e){}});return s}
 async function llm(t){
+ if(window.APEX_AI&&window.APEX_AI.ready())return window.APEX_AI.ask(t,C.hist.slice(-10));
  const c=hqSnapshot(),T=window.LAST,P=window.PLAN,me=c&&c.me;
  const context=c?`LIVE RACE CONTEXT (use only when relevant): lap ${c.lap}/${S.tl||'?'}; driver ${ab(me)} P${c.position}; ${c.compound} tyres, ${Math.round(c.wear)}% reported wear; fuel margin ${c.fuelMargin==null?'unavailable':g1(c.fuelMargin)+' laps'}; weather ${c.track}, rain ${c.rain}%; current engineer call ${c.call}.`:'No live telemetry is currently available.';
  const system="You are HQ, APEX's helpful conversational AI and F1 race engineer. Answer questions on any topic naturally; do not force unrelated questions back to motorsport. For race questions, use supplied telemetry and clearly distinguish measured facts from estimates. Be concise but useful. Do not claim to control the game. "+context;
- const r=await fetch(bridgeBase()+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({message:t,system,history:C.hist.slice(-10),model:LS('hqModel')||'gpt-6'})});
+ const r=await fetch(bridgeBase()+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({message:t,system,history:C.hist.slice(-10),model:LS('hqModel')||'gpt-4.1'})});
  const d=await r.json();if(!r.ok)throw new Error(d.error||('Bridge AI error '+r.status));return (d.reply||'').trim();
 }
 async function reply(t){const L=t.toLowerCase(),k=cmd(L);if(k)return k;const pm=/(use|switch to|follow|go with|take) plan ([abc])\b/.exec(L);if(pm){planSel='abc'.indexOf(pm[2]);planKey='';renderPitStrategy();return{say:`Copy. Following plan ${pm[2].toUpperCase()}.`}}
@@ -839,6 +841,8 @@ function watch(){const c=hqSnapshot();if(!c)return;updatePitConfirmationFromTele
  if(c.left!==P.left){P.left=c.left;if(S.tl&&(c.left===3||c.left===1))say('l'+c.left,c.left===1?'Final lap. Bring it home.':'Three laps to go.',3000);else if(c.lap%5===0&&c.lap!==P.sum){P.sum=c.lap;say('sum',`Lap ${c.lap}, P${c.position}. ${a?ab(a)+' '+g1(a.g)+' ahead. ':''}${b?ab(b)+' '+g1(b.g)+' behind.':''}`,20000)}}
  {const PN=window.PLAN,st=PN&&PN.best&&PN.best.stops[0];if(st&&st.lap-c.lap===2)say('pl2','Plan '+PN.best.id+' says the stop window opens in two laps, onto '+st.tc.toLowerCase()+' tyres.',90000)}
  if(C.q.length&&!C.busy&&C.st!=='speaking'&&C.st!=='thinking'&&now-C.heard>2500){const t=C.q.shift();hqAddMessage('HQ',t);C.last=t;if(C.on){C.busy=true;speak(t,()=>{C.busy=false},{urgent:/^(Box|Safety|Yellow|Penalty|Defend)/i.test(t)})}else bubble('HQ: '+t)}}
+window.APEX_ACT=s=>runActs(s);
+window.APEX_RADIO=(t,urgent)=>{hqAddMessage('HQ',t);C.last=t;if(C.on&&!C.busy&&C.st!=='speaking'&&C.st!=='thinking'){C.busy=true;speak(t,()=>{C.busy=false},{urgent})}else if(!C.on&&window.APEX_AI)window.APEX_AI.say(spoken(t),()=>{},{urgent});else bubble('HQ: '+t)};
 setInterval(watch,1000);
 /* ---------- pages ---------- */
 const spark=(v,col,mn,mx)=>{v=v.filter(x=>x!=null&&isFinite(x));if(v.length<2)return'<div class="sub">Collecting samples…</div>';const lo=mn??Math.min(...v),hi=mx??Math.max(...v),sp=(hi-lo)||1;return`<svg class="spk" viewBox="0 0 200 40" preserveAspectRatio="none"><polyline fill="none" stroke="${col}" stroke-width="2" points="${v.map((x,i)=>(i/(v.length-1)*200).toFixed(1)+','+(36-(x-lo)/sp*32).toFixed(1)).join(' ')}"/></svg>`};
@@ -1057,7 +1061,7 @@ function rLearn(){const e=$$('sxLearn');if(!e)return;const t=T(),sim=String(L.ti
  e.innerHTML=`<h2>What Apex has learned <span class="tag">${L.tid==null?'WAITING FOR A SESSION':(sim?'TEST DATA · ':'')+'THIS TRACK · '+t.laps+' LAPS WATCHED'}</span></h2><div class="tgrid">${tile(pl?'g':'y','PIT STOP LOSS',t.pl.n?Math.round(t.pl.m)+'s':'learning…',t.pl.n?t.pl.n+' stops measured'+(pl?'. Now used in plans.':'. Need 2 to use it.'):"Watches every car's stops.")}${wr}${tile(sw?'g':'y','RIVALS STOP AT',t.sw.n?Math.round(t.sw.m)+'% wear':'learning…',t.sw.n?t.sw.n+' stops seen'+(sw?'. Used to predict traffic.':''):'Used to predict when others stop.')}${tile(rel?'g':'','TYRE MODEL',rel?'LEARNED':'DEFAULT',rel?'Compound wear ratios come from this track.':'Using standard compound ratios until enough laps are seen.')}</div><div class="decoder-actions" style="margin-top:10px"><button class="b" id="learnReset">FORGET THIS TRACK</button></div><div class="sub">Apex watches every car's lap times, tyre wear and pit stops, then feeds the results into the strategy plans. Learned data is saved in this browser and, if the bridge is running, in learned.json next to it.${sim?' Test-signal data is kept separate from real races.':''}</div>`;
  const b=$$('learnReset');if(b)b.onclick=()=>{LEARNED.reset();rLearn()}}
 const _s=window.syncPageCopies;window.syncPageCopies=function(){const r=_s.apply(this,arguments);if(currentPage===1)try{rLearn()}catch(e){}return r};
-auto();setInterval(auto,4000);open();$('hubHistoryTab').classList.add('active');
+auto();setInterval(auto,4000);open();{const t=$('hubHistoryTab');if(t)t.classList.add('active')}
 })();
 </script>
 
@@ -1254,6 +1258,201 @@ renderMode();text('abSamples',db.observations.length.toLocaleString());text('abC
 })();
 </script>
 
+<script id="apex-ai-engine">
+/* bridge address resolver: finds the running bridge whether the page is served by it or opened from a file */
+(()=>{const find=async()=>{if(window.APEX_BASE)return;const c=[];if(/^https?:/.test(location.protocol))c.push(location.origin);const sv=localStorage.getItem('apex_bridge');if(sv)c.push('http://'+sv.replace(/^https?:\/\//i,'').replace(/\/$/,''));c.push('http://'+(location.hostname||'localhost')+':20780');
+ for(const u of c){try{const d=await(await fetch(u+'/health')).json();if(d&&d.bridge){window.APEX_BASE=u;return}}catch(e){}}};find();setInterval(find,3000)})();
+/* APEX AI ENGINE: always-on three-brain analysis + natural voice. Runs on every page once the bridge has an OpenAI key. */
+(()=>{
+const $=id=>document.getElementById(id),LS=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch(e){return null}};
+const base=()=>window.APEX_BASE||'http://'+String(localStorage.getItem('apex_bridge')||(location.hostname||'localhost')+':20780').replace(/^https?:\/\//i,'').replace(/\/$/,'');
+const A={on:false,busy:false,last:0,sig:'',brain:null,prev:[],err:'',runs:0,voiceOn:LS('apexVoiceAI')!=='0',voice:LS('apexVoice')||'ash',model:LS('hqModel')||'gpt-4.1',lastRadio:'',lastRadioAt:0,audio:null,ttsBad:0,why:''};
+const st=document.createElement('style');st.textContent=`#apexDock{position:fixed;left:12px;bottom:12px;z-index:60;width:min(430px,calc(100vw - 24px));font:12px/1.4 'Titillium Web',Arial,sans-serif;color:#f4f4f7}
+#apexDock .bar{display:flex;gap:8px;align-items:center;background:#0b1118ee;border:1px solid #35e0ff66;border-radius:10px;padding:8px 11px;cursor:pointer;backdrop-filter:blur(6px)}
+#apexDock .dot{width:9px;height:9px;border-radius:50%;background:#777;flex:none}#apexDock[data-s=on] .dot{background:#00d26a;box-shadow:0 0 8px #00d26a}#apexDock[data-s=think] .dot{background:#ffd400;animation:dk 1s infinite}#apexDock[data-s=err] .dot{background:#e10600}
+@keyframes dk{50%{opacity:.3}}#apexDock .bar b{font:700 10px Orbitron,sans-serif;color:#8eefff;letter-spacing:.08em;flex:none}#apexDock .bar span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+#apexDock .pn{display:none;margin-bottom:6px;background:#0b1118f2;border:1px solid #35e0ff44;border-radius:10px;padding:10px;max-height:72vh;overflow:auto}#apexDock.open .pn{display:block}
+#apexDock .row{margin:0 0 7px;padding:6px 8px;border-left:3px solid #35e0ff;background:#ffffff08;border-radius:0 6px 6px 0}#apexDock .row i{display:block;font:700 9px Orbitron,sans-serif;color:#9393a5;font-style:normal;letter-spacing:.1em}
+#apexDock .row.lead{border-color:#e10600}#apexDock .row.radio{border-color:#00d26a;font-style:italic}#apexDock input,#apexDock select{width:100%;margin:3px 0 6px;padding:6px 8px;background:#14141b;color:#fff;border:1px solid #2a2a37;border-radius:6px;font:inherit}
+#apexDock button.b{padding:6px 10px;margin:2px 4px 2px 0;background:#e10600;color:#fff;border:0;border-radius:6px;font:700 11px inherit;cursor:pointer}#apexDock button.b.g{background:#232334}#apexDock .mu{color:#9393a5;font-size:11px}
+#apexDock .cf{height:4px;background:#2a2a37;border-radius:2px;margin:4px 0 8px}#apexDock .cf i{display:block;height:100%;background:#00d26a;border-radius:2px}`;document.head.appendChild(st);
+const dock=document.createElement('div');dock.id='apexDock';dock.dataset.s='off';
+dock.innerHTML=`<div class="pn"><div id="aiBrain"><div class="mu">Enter your OpenAI key below. APEX will then analyse every lap, rival, tyre and weather update on every page.</div></div>
+<div class="cf"><i id="aiConf" style="width:0"></i></div><div id="aiMeta" class="mu"></div><hr style="border:0;border-top:1px solid #2a2a37;margin:8px 0">
+<input id="aiKey" type="password" placeholder="OpenAI API key (sk-…)" autocomplete="off"><input id="aiModel" placeholder="Model e.g. gpt-4.1">
+<select id="aiVoice"></select><label class="mu"><input type="checkbox" id="aiVoiceOn" style="width:auto;margin-right:6px">Natural AI voice (OpenAI TTS)</label><br>
+<button class="b" id="aiSave">SAVE &amp; START AI</button><button class="b g" id="aiTest">TEST VOICE</button><button class="b g" id="aiNow">ANALYSE NOW</button>
+<input id="aiAsk" placeholder="Ask your engineer anything…" style="margin-top:8px"><div id="aiAns" class="mu"></div></div>
+<div class="bar" id="aiBar"><i class="dot"></i><b>APEX AI</b><span id="aiLine">Offline · add API key</span></div>`;document.body.appendChild(dock);
+$('aiBar').onclick=()=>dock.classList.toggle('open');
+const vs=$('aiVoice');['ash','onyx','echo','verse','sage','ballad','coral','alloy','nova','shimmer','fable'].forEach(v=>vs.add(new Option('Voice: '+v,v)));vs.value=A.voice;vs.onchange=()=>{A.voice=vs.value;LS('apexVoice',A.voice)};
+$('aiModel').value=A.model;$('aiVoiceOn').checked=A.voiceOn;$('aiVoiceOn').onchange=e=>{A.voiceOn=e.target.checked;LS('apexVoiceAI',A.voiceOn?'1':'0')};
+const setS=(s,t)=>{dock.dataset.s=s;if(t)$('aiLine').textContent=t};
+async function post(path,body,ms=45000){const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),ms);try{const r=await fetch(base()+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:ac.signal});if(path==='/ai/tts'){if(!r.ok)throw new Error((await r.json()).error||'TTS '+r.status);return r.blob()}const d=await r.json();if(!r.ok)throw new Error(d.error||'Bridge '+r.status);return d}finally{clearTimeout(tm)}}
+$('aiSave').onclick=async()=>{const key=$('aiKey').value.trim();A.model=$('aiModel').value.trim()||'gpt-4.1';LS('hqModel',A.model);if(!key){setS(A.on?'on':'err','Enter an API key first');return}
+ try{setS('think','Saving key…');await post('/ai/config',{apiKey:key,model:A.model});$('aiKey').value='';A.on=true;A.err='';A.last=0;A.sig='';setS('on','AI online · first analysis starting…');tick(true)}catch(e){setS('err','Save failed: '+e.message)}};
+$('aiTest').onclick=()=>say('Radio check. APEX engineer online, loud and clear. Fuel is looking good and the tyres are in the window.',()=>{},{});
+$('aiNow').onclick=()=>run('manual request');
+$('aiAsk').onkeydown=async e=>{if(e.key!=='Enter')return;const t=e.target.value.trim();if(!t)return;e.target.value='';$('aiAns').textContent='Thinking…';try{const a=await ask(t,[]);const clean=window.APEX_ACT?window.APEX_ACT(a):a;$('aiAns').textContent=clean;window.APEX_RADIO&&window.APEX_RADIO(clean,false)}catch(x){$('aiAns').textContent='Error: '+x.message}};
+/* ---------- context: everything the game is telling us ---------- */
+const WNm=['clear','light cloud','overcast','light rain','heavy rain','storm'],ERM=['off','medium','hotlap','overtake'],FM=['lean','standard','rich','max'],r0=x=>x==null||isNaN(x)?'?':Math.round(x),f1=x=>x==null||isNaN(x)?'-':Number(x).toFixed(1);
+const nameOf=i=>{const c=S.cars.find(x=>x.i===i);return c?ab(c):'#'+i};
+function ctx(){const me=cur();if(!me)return null;const cs=[...S.cars].sort((a,b)=>a.p-b.p),wx=S.wx||{},T=S.tl||0,left=Math.max(0,T-me.l),w=me.tyreWear||{},tt=me.tyreTemps||{},ti=me.tyreInnerTemps||{},tp=me.tyreP||{},dm=me.damage||{},ah=cs.find(c=>c.p===me.p-1),bh=cs.find(c=>c.p===me.p+1);
+ const wheel=k=>`${k.toUpperCase()} wear${r0(w[k])}% surf${tt[k]}C in${ti[k]}C ${f1(tp[k])}psi`,L=[];
+const RG=window.APEX_REGS&&window.APEX_REGS();if(RG)L.push(`GAME ${RG.n} | ${RG.car} | aero aid: ${RG.aero} | power unit: ${RG.pu}. Judge tyre, ERS, DRS/overtake and pit advice for THIS ruleset only.`);
+ L.push(`SESSION ${TN[S.t]||'track '+S.t} | lap ${me.l}/${T||'?'} (${left} to go) | flag ${S.rf?'RED':wx.sc===1?'SAFETY CAR':wx.sc===2?'VSC':wx.yl?'YELLOW':'GREEN'} | ${WNm[wx.w]||'?'} air${wx.at}C track${wx.tt}C rain${wx.rain||0}% | forecast ${(wx.fc||[]).map(f=>`+${f.m}min ${WNm[f.w]} ${f.r}%`).join(', ')||'n/a'} | pit limit ${wx.pl||'?'}`);
+ L.push(`DRIVER ${me.nm} (${ab(me)}) P${me.p} grid P${me.grid||'?'} | ${me.tc} ${me.a} laps old, avg wear ${r0(me.w)}%${me.wr?' ('+me.wr+'%/lap measured)':''} | stops ${me.np}`);
+ L.push('TYRES '+['fl','fr','rl','rr'].map(wheel).join(' | '));
+ L.push(`FUEL ${f1(me.ft)}/${f1(me.fcap)}kg, ${f1(me.f)} laps of fuel vs ${left} left = margin ${f1(me.f-left)} laps, mix ${FM[me.fmix]||me.fmix} | ERS ${me.ers}% mode ${ERM[me.ersM]||me.ersM}, deployed ${me.ersD}% this lap | brake bias ${me.bb}% | DRS ${me.drsA?'available':'no'}`);
+ L.push(`PACE last ${fl(me.ll)} best ${fl(me.bl)} recent ${(me.lh||[]).slice(-5).map(fl).join(' ')} | S1 ${me.s1||'-'}ms S2 ${me.s2||'-'}ms | speed ${me.spd}kph brakes ${me.brakeTemp}C engine ${me.engineTemp}C | lap ${me.inv?'INVALID':'valid'}`);
+ L.push(`DAMAGE FW${dm.frontWing||0}% RW${dm.rearWing||0}% floor${dm.floor||0}% diff${dm.diffuser||0}% side${dm.sidepod||0}% engine${dm.engine||0}% gbox${dm.gearbox||0}% drsFault${dm.drsFault||0} ersFault${dm.ersFault||0} | penalty ${me.pen||0}s warnings ${me.warn||0}`);
+ L.push(`NEIGHBOURS ahead ${ah?ab(ah)+' '+f1(ah.g)+'s '+ah.tc+' '+ah.a+'L wear'+r0(ah.w)+'%':'none (leader)'} | behind ${bh?ab(bh)+' '+f1(bh.g)+'s '+bh.tc+' '+bh.a+'L wear'+r0(bh.w)+'%':'none'}`);
+ L.push('FIELD (pos name tyre/age wear stops gapAhead gapLeader last best flags):\n'+cs.map(c=>`P${c.p} ${ab(c)} ${(c.tc||'?')[0]}${c.a} w${r0(c.w)} s${c.np} +${f1(c.g)} L+${f1(c.gl)} ${fl(c.ll)} ${fl(c.bl)}${c.pen?' pen'+c.pen:''}${c.ps?' IN-PIT':''}${c.drs?' DRS':''}${c.rs>2?' OUT':''}`).join('\n'));
+ L.push('EVENTS '+((S.ev||[]).slice(-12).map(e=>`L${e.l} ${e.c}${e.a!=null?' '+nameOf(e.a):''}${e.b!=null?'>'+nameOf(e.b):''}${e.v?' '+e.v:''}`).join('; ')||'none'));
+ const P=window.PLAN,pb=P&&P.best;L.push(`BUILT-IN ENGINE call "${decisionLock.call||'collecting'}" because ${decisionLock.why||'-'} | mode ${hqDirective.mode}${pb?` | best plan ${pb.id}: ${pb.stops.map(s=>'lap'+s.lap+' '+s.tc).join(', ')||'no stop'}`:''} | driver is viewing page "${(pageDefs[currentPage]||{}).name}"`);
+ return L.join('\n')}
+const SYS=`You are APEX, an elite Formula 1 race-engineering AI in a live dashboard for F1 25. You can see the driver's full telemetry and every rival. Work as four minds, then speak as one:
+STRATEGY brain: pit windows, undercut/overcut, rejoin traffic, safety car/VSC value, fuel, weather timing.
+TELEMETRY brain: per-wheel temps, wear and pressures, brakes, ERS, damage, pace and sector trends.
+RESEARCH brain: rival behaviour, who threatens, tyre ages, gaps closing, track and F1 25 mechanics.
+LEAD brain: weigh them, resolve conflicts, commit to ONE clear decision with a confidence.
+COMMS brain: turn it into a radio line a real engineer would say: calm, specific, British, contractions, max 2 short sentences, no markdown, no lists, no emoji, no robotic phrasing. Use driver names/three-letter codes and real numbers. Give the reason, not just the order.
+Rules: use only supplied data, never invent numbers, say when data is missing. Do not repeat a previous radio message unless the situation changed. If nothing is worth saying, radio must be "". If the built-in engine call disagrees with your analysis, say why in "lead".
+Reply with ONLY a JSON object: {"call":"≤6 words uppercase","priority":"info|advisory|urgent|critical","confidence":0-100,"strategy":"≤30 words","telemetry":"≤30 words","research":"≤30 words","lead":"≤40 words","radio":"","actions":[],"watch":["≤4 short items you are monitoring"]}. actions may contain "mode:aggressive|balanced|conservative" or "plan:A|B|C" only when clearly justified.`;
+const ASK=`You are APEX, the driver's personal F1 race engineer and general AI. Answer the question directly like a sharp engineer on the radio: natural spoken English, 1-3 sentences unless detail is requested, specific numbers from the data, no markdown. Any topic is fine. You may append UI actions as <act>nav:0-4</act> (0 overall,1 strategy,2 weather,3 head-to-head), <act>select:ABC</act>, <act>plan:A</act>, <act>mode:aggressive</act>, <act>h2h:ABC,XYZ</act> only if the driver asked for it.\n`;
+const parse=t=>{t=t.replace(/```json|```/g,'');const a=t.indexOf('{'),b=t.lastIndexOf('}');return JSON.parse(t.slice(a,b+1))};
+async function ask(t,hist){const c=ctx(),d=await post('/ai',{message:t,system:ASK+'\nLIVE DATA:\n'+(c||'No live telemetry yet.'),history:hist,model:A.model,maxTokens:450});return(d.reply||'').trim()}
+/* ---------- always-on analysis loop ---------- */
+function signature(){const me=cur();if(!me)return'';const cs=[...S.cars].sort((a,b)=>a.p-b.p),wx=S.wx||{},ah=cs.find(c=>c.p===me.p-1),bh=cs.find(c=>c.p===me.p+1),dm=me.damage||{};
+ return[me.l,me.p,S.rf,wx.sc,wx.yl,wx.w,Math.floor((wx.rain||0)/20),me.ps,ah&&ah.ps,bh&&bh.ps,me.pen,Object.values(dm).reduce((a,b)=>a+(b||0),0)>0?Object.values(dm).reduce((a,b)=>a+(b||0),0):0,ah&&ah.g<1,bh&&bh.g<1,Math.floor((me.w||0)/12),me.f<(S.tl-me.l),(S.ev||[]).length,hqDirective.mode,cs.filter(c=>c.ps).length].join('|')}
+async function run(reason){if(A.busy||!A.on)return;const c=ctx();if(!c)return;A.busy=true;A.last=Date.now();setS('think','Analysing: '+reason+'…');
+ try{const prev=A.prev.slice(-3).map(b=>`[${b.call}] ${b.radio||'(silent)'}`).join(' | ');
+  const d=await post('/ai',{system:SYS,message:`TRIGGER: ${reason}\nPREVIOUS AI CALLS: ${prev||'none'}\nLIVE DATA:\n${c}`,history:[],model:A.model,json:true,maxTokens:900});
+  const b=parse(d.reply);A.brain=b;A.prev.push(b);A.prev=A.prev.slice(-6);A.runs++;A.err='';A.why=reason;render();apply(b)}
+ catch(e){A.err=e.message||String(e);if(/model/i.test(A.err)&&/40[34]|does not exist|not found|access/i.test(A.err)&&A.model!=='gpt-4.1'){A.model='gpt-4.1';LS('hqModel',A.model);$('aiModel').value=A.model;A.err+=' → switching to gpt-4.1'}setS('err','AI error: '+A.err.slice(0,90))}
+ finally{A.busy=false}}
+function apply(b){const pr=b.priority||'info',now=Date.now(),rad=(b.radio||'').trim();
+ (b.actions||[]).filter(a=>/^(mode|plan):/i.test(a)).forEach(a=>window.APEX_ACT&&window.APEX_ACT('<act>'+a+'</act>'));
+ const same=rad.toLowerCase().slice(0,28)===A.lastRadio.toLowerCase().slice(0,28),gap=pr==='critical'?3000:pr==='urgent'?8000:pr==='advisory'?20000:45000;
+ if(rad&&!same&&now-A.lastRadioAt>gap){A.lastRadio=rad;A.lastRadioAt=now;window.APEX_RADIO&&window.APEX_RADIO(rad,pr==='urgent'||pr==='critical')}}
+function render(){const b=A.brain;if(!b)return;const rows=[['STRATEGY',b.strategy],['TELEMETRY',b.telemetry],['RESEARCH',b.research]].map(x=>`<div class="row"><i>${x[0]} BRAIN</i>${esc(x[1])}</div>`).join('')+`<div class="row lead"><i>LEAD AI · ${esc(b.priority||'info').toUpperCase()}</i><b>${esc(b.call)}</b> — ${esc(b.lead)}</div>`+(b.radio?`<div class="row radio"><i>COMMS · RADIO</i>“${esc(b.radio)}”</div>`:'')+((b.watch||[]).length?`<div class="mu">Watching: ${esc(b.watch.join(' · '))}</div>`:'');
+ $('aiBrain').innerHTML=rows;$('aiConf').style.width=Math.max(0,Math.min(100,+b.confidence||0))+'%';$('aiMeta').textContent=`Confidence ${r0(b.confidence)}% · ${A.runs} analyses · ${A.model} · trigger: ${A.why}`;
+ setS('on',`${b.call}${b.priority&&b.priority!=='info'?' · '+b.priority.toUpperCase():''}`)}
+const esc=x=>String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function tick(force){if(!A.on||A.busy||typeof live==='undefined'||!live||!cur()||!S.ok&&!force)return;const now=Date.now(),s=signature(),gap=now-A.last;
+ if(force||!A.last)return run('session start');if(s!==A.sig&&gap>6000){A.sig=s;return run('race situation changed')}if(gap>25000){A.sig=s;run('routine check')}}
+setInterval(()=>tick(),1000);
+async function health(){try{const d=await(await fetch(base()+'/health')).json();if(d.aiConfigured&&!A.on){A.on=true;setS('on','AI online · waiting for telemetry')}else if(!d.aiConfigured&&!A.on&&/not reachable|add API key/.test($('aiLine').textContent))setS('off','Bridge connected · add API key');else if(!d.aiConfigured&&A.on){A.on=false;setS('off','Offline · add API key')}}catch(e){if(!A.on)setS('off','Offline · bridge not reachable')}}
+health();setInterval(health,4000);
+/* ---------- natural voice (OpenAI TTS), browser voice as fallback ---------- */
+const stopAudio=()=>{if(A.audio){try{A.audio.pause()}catch(e){}A.audio=null}};
+const _c=speechSynthesis.cancel.bind(speechSynthesis);speechSynthesis.cancel=()=>{stopAudio();_c()};
+function say(text,end,o={}){if(!A.on||!A.voiceOn||Date.now()<A.ttsBad)return false;stopAudio();
+ const ins=`Voice: a seasoned Formula 1 race engineer speaking on team radio to his driver. Low, calm, controlled British delivery with natural rhythm, small pauses and contractions. Human, never robotic or sing-song. ${o.urgent?'Urgent and sharper, slightly faster, clipped, but controlled; do not shout.':'Relaxed, confident and reassuring.'} Say numbers like an engineer ("one point two", "P four").`;
+ post('/ai/tts',{text,voice:A.voice,instructions:ins},30000).then(blob=>{const a=new Audio(URL.createObjectURL(blob));A.audio=a;a.onended=()=>{A.audio=null;end&&end()};a.onerror=()=>{A.audio=null;fb()};a.play().catch(fb)}).catch(e=>{A.ttsBad=Date.now()+60000;$('aiMeta').textContent='Voice fell back to browser: '+e.message;fb()});
+ function fb(){const u=new SpeechSynthesisUtterance(text);u.lang='en-GB';u.onend=u.onerror=()=>end&&end();_c();speechSynthesis.speak(u)}return true}
+window.APEX_AI={ready:()=>A.on,ask:(t,h)=>ask(t,h),say};
+})();
+</script>
+<script id="apex-prerace-ai">
+/* APEX AI PRE-RACE STRATEGY: ranks and improves the starting strategies using the AI, track learning and weather plan. */
+(()=>{
+const $=id=>document.getElementById(id),host=$('hubCandidates');if(!host)return;
+const esc=x=>String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const base=()=>window.APEX_BASE||'http://'+String(localStorage.getItem('apex_bridge')||(location.hostname||'localhost')+':20780').replace(/^https?:\/\//i,'').replace(/\/$/,'');
+const box=document.createElement('div');box.id='aiPreRace';box.style.cssText='margin-top:14px';host.after(box);
+const COL={SOFT:'#ff4058',MEDIUM:'#f4d34e',HARD:'#e8e8ef',INTER:'#00d26a',WET:'#2f7bff'};
+let timer=0,busy=false;
+const SYS=`You are APEX's pre-race strategy brain for F1 25 (game physics, not real-world F1). Three analysts then a lead:
+STRATEGY: stint lengths, pit laps, undercut/overcut, safety-car luck, tyre-set rules (two different dry compounds required unless wet).
+TELEMETRY: use the learned per-compound wear rates and sample counts; trust them only when samples are enough, otherwise say the estimate is weak.
+RESEARCH: track traits (pit-lane loss, overtaking difficulty, tyre demand, rain risk) and the entered weather plan; label general knowledge as an estimate.
+LEAD: rank the best 3 starting strategies. Be decisive and honest about uncertainty. Never invent measured data.
+Reply ONLY JSON: {"summary":"≤40 words","plans":[{"rank":1,"name":"e.g. 1 STOP · MEDIUM → HARD","stints":[{"tyre":"MEDIUM","laps":12}],"pitLaps":[13],"local":0 or null,"risk":"LOW|MEDIUM|HIGH","confidence":0-100,"why":"≤40 words","startAdvice":"≤25 words","ifSafetyCar":"≤25 words","ifRain":"≤25 words","undercut":"≤25 words"}],"warnings":["…"]}. "local" is the index of the matching candidate in LOCAL CANDIDATES, or null if it is your own idea. Stint laps must add up to race laps.`;
+function gather(){const q=id=>($(id)||{}).value,pl=[...document.querySelectorAll('#hubWeatherChanges input,#hubWeatherChanges select')].map(e=>e.value).join(' ');
+ let db={};try{db=JSON.parse(localStorage.getItem('apex_intelligence_v1')||'{}')}catch(e){}
+ const trk=q('hubTrack'),t=(db.tracks||{})[trk]||{},wx=(window.S&&S.wx)||{};
+ const local=[...host.querySelectorAll('.plan')].map((e,i)=>i+': '+e.innerText.replace(/\s+/g,' ').slice(0,260));
+ return `GAME ${q('hubGame')} | TRACK ${$('hubTrack').selectedOptions[0]?.text} | DISTANCE ${$('hubDistance').selectedOptions[0]?.text}
+WEATHER PLAN start ${q('hubStartWeather')} end ${q('hubEndWeather')} changes ${pl||'none'} | live telemetry weather: air ${wx.at??'?'}C track ${wx.tt??'?'}C rain ${wx.rain??'?'}%
+LEARNED COMPOUND DATA ON THIS TRACK (wear% gained over n measured stints): ${JSON.stringify(t.compounds||'none yet')}
+PAST RESULTS HERE: ${(db.sessions||[]).filter(s=>String(s.trackId??s.track)===trk).slice(-4).map(s=>JSON.stringify({laps:s.laps,pos:s.finish||s.position,strat:s.strategy||s.plan})).join(' ')||'none'}
+LOCAL CANDIDATES:\n${local.join('\n')||'none'}`}
+async function go(){if(busy)return;const ctx=gather();busy=true;box.innerHTML='<div class="warning">APEX AI is building starting strategies from your track learning, weather plan and the calculated options…</div>';
+ try{const r=await fetch(base()+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({system:SYS,message:ctx,history:[],json:true,maxTokens:1400,model:localStorage.getItem('hqModel')||'gpt-4.1'})}),d=await r.json();if(!r.ok)throw new Error(d.error||r.status);
+  const t=d.reply.replace(/```json|```/g,''),j=JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1));draw(j)}
+ catch(e){box.innerHTML=`<div class="warning">AI strategy unavailable: ${esc(e.message)}. ${/No OpenAI key/.test(e.message)?'Add your key in the APEX AI dock (bottom-left), then press the button again.':''}<br><button class="primary" id="aiPreRetry" style="margin-top:8px">RETRY AI STRATEGY</button></div>`;$('aiPreRetry').onclick=go}
+ finally{busy=false}}
+function draw(j){const plans=(j.plans||[]).slice(0,3);box.innerHTML=`<div class="pill">APEX AI · LEAD STRATEGY BRAIN</div><p class="muted" style="margin:8px 0">${esc(j.summary)}</p>`+plans.map((p,i)=>{const tot=(p.stints||[]).reduce((a,s)=>a+(+s.laps||0),0)||1;
+  return `<div class="plan" style="margin-bottom:10px"><div class="pill">${i===0?'AI RECOMMENDED':'AI ALTERNATIVE '+i} · ${esc(p.confidence)}% CONFIDENCE · RISK ${esc(p.risk)}</div><h2>${esc(p.name)}</h2><div class="stintbar">${(p.stints||[]).map(s=>`<i style="width:${(+s.laps||0)/tot*100}%;background:${COL[String(s.tyre).toUpperCase()]||'#888'}"></i>`).join('')}</div><div class="stintlegend">${(p.stints||[]).map(s=>`<span>■ ${esc(s.tyre)} · ${esc(s.laps)} laps</span>`).join('')}</div>
+  <div class="muted"><b>Why:</b> ${esc(p.why)}<br><b>Start:</b> ${esc(p.startAdvice)}<br><b>Undercut:</b> ${esc(p.undercut)}<br><b>Safety car:</b> ${esc(p.ifSafetyCar)}<br><b>Rain:</b> ${esc(p.ifRain)}</div>${p.local!=null?`<button class="primary" data-pick="${+p.local}" style="margin-top:8px">USE THIS PLAN</button>`:'<div class="muted" style="margin-top:6px">AI-original plan: set tyres manually in-game.</div>'}</div>`}).join('')+((j.warnings||[]).length?`<div class="warning">${j.warnings.map(esc).join('<br>')}</div>`:'')+'<button class="primary" id="aiPreRetry">RE-RUN AI STRATEGY</button>';
+ box.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{const el=host.querySelector(`[data-candidate="${b.dataset.pick}"]`);if(el)el.click()});$('aiPreRetry').onclick=go}
+new MutationObserver(()=>{if(busy||!(host.querySelector('[data-candidate]')||/WET-CONDITION/.test(host.textContent)))return;clearTimeout(timer);timer=setTimeout(go,400)}).observe(host,{childList:true});
+})();
+</script>
+<script id="apex-hud">
+/* APEX LIVE HUD: graphic, glanceable car status on every page + game-version regulation profile. */
+(()=>{
+const stage=document.getElementById('pageStage');if(!stage)return;
+const REGS={2020:{n:'F1 2020',car:'2020 regs · 13" tyres',aero:'DRS',pu:'MGU-K + MGU-H',ground:0},2021:{n:'F1 2021',car:'2020-carryover regs · 13" tyres',aero:'DRS',pu:'MGU-K + MGU-H',ground:0},
+ 2022:{n:'F1 22',car:'2022 ground-effect regs · 18" tyres',aero:'DRS',pu:'MGU-K + MGU-H',ground:1},2023:{n:'F1 23',car:'ground-effect regs · 18" tyres',aero:'DRS',pu:'MGU-K + MGU-H',ground:1},
+ 2024:{n:'F1 24',car:'ground-effect regs · 18" tyres',aero:'DRS',pu:'MGU-K + MGU-H',ground:1},2025:{n:'F1 25',car:'ground-effect regs (final year) · 18" tyres',aero:'DRS',pu:'MGU-K + MGU-H',ground:1},
+ 2026:{n:'F1 26',car:'2026 regs: active aero, ~50% electric power, no MGU-H',aero:'OVERTAKE MODE (active aero, replaces DRS)',pu:'MGU-K, big battery',ground:1}};
+window.APEX_REGS=()=>REGS[(typeof S!=="undefined"?S:{}).format]||null;
+const css=document.createElement('style');css.textContent=`#apexHud{margin:10px 3vw;background:linear-gradient(135deg,#10131c,#0b0e15);border:1px solid #2a2a37;border-radius:14px;padding:10px 14px;position:relative;overflow:hidden}
+#apexHud:before{content:'';position:absolute;inset:0;background:radial-gradient(600px 120px at 15% 0,#35e0ff14,transparent),radial-gradient(500px 120px at 90% 100%,#e1060018,transparent);pointer-events:none}
+#apexHud .hh{display:flex;gap:10px;align-items:center;font:700 10px Orbitron,sans-serif;letter-spacing:.12em;color:#9393a5;cursor:pointer;position:relative}#apexHud .hh span{flex:1}
+#apexHud .hh em{font-style:normal;padding:3px 8px;border-radius:99px;background:#35e0ff22;color:#8eefff}#apexHud .hh em.w{background:#ffd40022;color:#ffd400}
+#apexHud .body{display:flex;flex-wrap:wrap;gap:18px;justify-content:space-around;align-items:center;margin-top:8px;position:relative}#apexHud.min .body{display:none}
+#apexHud .g{text-align:center;min-width:104px}#apexHud .g small{display:block;margin-top:2px;font-size:9px}#apexHud svg text{font-family:Orbitron,sans-serif;fill:#f4f4f7}
+#apexHud .pop{position:absolute;right:14px;top:34px;z-index:4;background:#05080cf2;border:1px solid #35e0ff66;border-radius:10px;padding:10px 12px;font-size:12px;display:none;min-width:210px}#apexHud .pop.on{display:block}
+#apexHud .tyre{cursor:pointer;transition:transform .15s}#apexHud .tyre:hover{transform:scale(1.06)}
+@keyframes hudPulse{50%{opacity:.55}}#apexHud .crit{animation:hudPulse .8s infinite}`;document.head.appendChild(css);
+const hud=document.createElement('section');hud.id='apexHud';hud.innerHTML='<div class="hh" id="hudHead"><span>LIVE CAR · TAP A TYRE OR RING FOR DETAIL</span><em id="hudFmt">WAITING</em><b id="hudTog">▾</b></div><div class="pop" id="hudPop"></div><div class="body" id="hudBody"></div>';
+stage.parentNode.insertBefore(hud,stage);
+if(localStorage.getItem('apexHudMin')==='1')hud.classList.add('min');
+document.getElementById('hudHead').onclick=()=>{hud.classList.toggle('min');try{localStorage.setItem('apexHudMin',hud.classList.contains('min')?'1':'0')}catch(e){}document.getElementById('hudTog').textContent=hud.classList.contains('min')?'▸':'▾'};
+let pop=null;const popEl=document.getElementById('hudPop');
+const r0=x=>x==null||isNaN(x)?'–':Math.round(x),clamp=(x,a,b)=>Math.max(a,Math.min(b,+x||0));
+const hue=p=>p>60?'#00d26a':p>30?'#ffd400':p>15?'#ff8a00':'#ff2d55';           // higher = better
+const wearC=w=>w<40?'#00d26a':w<60?'#b8e04a':w<75?'#ffd400':w<88?'#ff8a00':'#ff2d55';   // wear %
+const tempC=t=>t==null?'#555':t<70?'#35a8ff':t<=108?'#00d26a':t<=122?'#ff9b32':'#ff2d55';
+function ring(id,pct,col,big,sub,label,outer){const R=38,C=2*Math.PI*R,o=C*(1-clamp(pct,0,100)/100),R2=46,C2=2*Math.PI*R2,o2=C2*(1-clamp(outer||0,0,100)/100);
+ return `<div class="g" data-pop="${id}" style="cursor:pointer"><svg viewBox="0 0 110 110" width="108" height="108"><defs><linearGradient id="gr${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${col}"/><stop offset="1" stop-color="#35e0ff"/></linearGradient><filter id="gl${id}"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+ <circle cx="55" cy="55" r="${R}" fill="none" stroke="#232334" stroke-width="9"/><circle cx="55" cy="55" r="${R}" fill="none" stroke="url(#gr${id})" stroke-width="9" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${o}" transform="rotate(-90 55 55)" filter="url(#gl${id})"/>
+ ${outer!=null?`<circle cx="55" cy="55" r="${R2}" fill="none" stroke="#232334" stroke-width="3"/><circle cx="55" cy="55" r="${R2}" fill="none" stroke="#ff8a00" stroke-width="3" stroke-linecap="round" stroke-dasharray="${C2}" stroke-dashoffset="${o2}" transform="rotate(-90 55 55)"/>`:''}
+ <text x="55" y="58" text-anchor="middle" font-size="19" font-weight="900">${big}</text><text x="55" y="72" text-anchor="middle" font-size="7" style="fill:#9393a5">${sub}</text></svg><small>${label}</small></div>`}
+function tyre(k,x,y,me){const w=(me.tyreWear||{})[k],t=(me.tyreTemps||{})[k],p=(me.tyreP||{})[k],left=clamp(100-w,0,100),h=58,fill=h*left/100;
+ return `<g class="tyre" data-tyre="${k}" transform="translate(${x},${y})"><rect width="26" height="${h}" rx="7" fill="#161622" stroke="${tempC(t)}" stroke-width="2.5"/><rect x="2" y="${2+h-fill-2}" width="22" height="${Math.max(0,fill-2)}" rx="5" fill="${wearC(w)}" opacity=".9"/><text x="13" y="${h/2+3}" text-anchor="middle" font-size="9" font-weight="700">${r0(w)}</text><text x="13" y="${h+11}" text-anchor="middle" font-size="7" style="fill:#9393a5">${t!=null?t+'°':''}${p?' · '+p:''}</text></g>`}
+function bar(v,col,lab){return `<div style="display:flex;flex-direction:column;align-items:center;gap:3px"><div style="width:14px;height:70px;background:#232334;border-radius:7px;position:relative;overflow:hidden"><div style="position:absolute;bottom:0;width:100%;height:${clamp(v*100,0,100)}%;background:${col};box-shadow:0 0 10px ${col}"></div></div><small style="font-size:8px">${lab}</small></div>`}
+function gap(lab,c,me){if(!c)return`<div style="font-size:10px;color:#9393a5;margin:4px 0">${lab}: none</div>`;const g=c.g||0,pct=clamp(100-g/5*100,0,100);return`<div style="margin:5px 0;font-size:10px;color:#9393a5">${lab} <b style="color:#fff">${(c.nm||'').split(' ').pop().slice(0,3).toUpperCase()} ${g.toFixed(1)}s</b><div style="height:6px;background:#232334;border-radius:4px;position:relative;margin-top:3px"><i style="position:absolute;left:0;top:0;height:100%;width:${pct}%;border-radius:4px;background:${g<1?'#00d26a':g<2?'#ffd400':'#35e0ff'}"></i><i style="position:absolute;left:80%;top:-2px;height:10px;width:2px;background:#fff8"></i></div></div>`}
+function draw(){const s=S||{},me=s.cars&&s.cars.find(c=>c.i===sel),body=document.getElementById('hudBody'),fm=document.getElementById('hudFmt'),rg=REGS[s.format];
+ if(s.format){fm.textContent=(rg?rg.n:'F1 '+s.format)+(s.adapter&&s.adapter!=='validated-layout'?' · '+String(s.adapter).replace(/-/g,' ').toUpperCase():'');fm.className=s.adapter==='validated-layout'?'':'w'}
+ if(s.adapter==='not-installed'||s.adapter==='failed-validation'){body.innerHTML=`<div style="padding:8px;color:#ffd400;font-size:13px;max-width:720px">${s.formatMessage}</div>`;return}
+ if(!me){body.innerHTML='<div style="padding:8px;color:#9393a5">Waiting for telemetry from the game…</div>';return}
+ const left=Math.max(0,(s.tl||me.l)-me.l),fm2=(me.f||0)-left,ers=me.ers||0,mode=['OFF','MEDIUM','HOTLAP','OVERTAKE'][me.ersM]||'';
+ const cs=[...s.cars].sort((a,b)=>a.p-b.p),ah=cs.find(c=>c.p===me.p-1),bh=cs.find(c=>c.p===me.p+1),dm=me.damage||{},dsum=Math.max(dm.frontWing||0,dm.rearWing||0,dm.floor||0,dm.engine||0,dm.gearbox||0);
+ const aero=rg&&rg.ground===1&&s.format===2026?'OVERTAKE':'DRS';
+ body.innerHTML=ring('ers',ers,hue(ers),ers+'%',mode||'ERS','BATTERY · deployed '+r0(me.ersD)+'% this lap',me.ersD)
+ +ring('fuel',clamp(me.f/Math.max(1,(s.tl||me.f)||1)*100,0,100),fm2<0?'#ff2d55':fm2<1?'#ff8a00':'#00d26a',(fm2>=0?'+':'')+fm2.toFixed(1),'LAPS SPARE','FUEL · '+r0(me.ft)+' kg')
+ +`<div class="g" data-pop="tyres"><svg viewBox="0 0 120 150" width="120" height="150"><rect x="42" y="22" width="36" height="96" rx="14" fill="#1c1c26" stroke="#2f2f40"/><rect x="50" y="6" width="20" height="14" rx="4" fill="#1c1c26" stroke="#2f2f40"/>${tyre('fl',8,18,me)}${tyre('fr',86,18,me)}${tyre('rl',8,84,me)}${tyre('rr',86,84,me)}</svg><small>${me.tc||'?'} · ${me.a} LAPS · % WORN</small></div>`
+ +`<div class="g" style="min-width:150px"><div style="font:900 34px Orbitron,sans-serif">${me.spd||0}<span style="font-size:10px;color:#9393a5"> KPH</span></div><div style="font:700 13px Orbitron,sans-serif;color:#35e0ff">GEAR ${me.gear<0?'R':me.gear===0?'N':me.gear}</div><div style="margin-top:6px;display:inline-block;padding:3px 10px;border-radius:99px;font:700 10px Orbitron,sans-serif;background:${me.drsA||me.drs?'#00d26a':'#232334'};color:${me.drsA||me.drs?'#000':'#9393a5'}">${aero} ${me.drs?'OPEN':me.drsA?'READY':'—'}</div></div>`
+ +`<div class="g" style="display:flex;gap:10px;justify-content:center">${bar(me.thr||0,'#00d26a','THR')}${bar(me.brk||0,'#ff2d55','BRK')}</div>`
+ +`<div class="g" style="min-width:190px;text-align:left">${gap('AHEAD',ah,me)}${gap('BEHIND',bh,me)}<div style="font-size:10px;color:#9393a5;margin-top:6px">CAR HEALTH <b class="${dsum>40?'crit':''}" style="color:${dsum>40?'#ff2d55':dsum>10?'#ffd400':'#00d26a'}">${dsum>10?'DAMAGE '+dsum+'%':'CLEAN'}</b>${me.pen?` · <b style="color:#ff2d55">+${me.pen}s PEN</b>`:''}</div></div>`;
+ body.querySelectorAll('[data-tyre]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();showPop('tyre',e.dataset.tyre)});body.querySelectorAll('[data-pop]').forEach(e=>{if(!e.querySelector('[data-tyre]'))e.onclick=()=>showPop(e.dataset.pop)});if(pop)fillPop(me)}
+function showPop(kind,k){pop=pop&&pop.kind===kind&&pop.k===k?null:{kind,k};popEl.classList.toggle('on',!!pop);if(pop){const me=(S.cars||[]).find(c=>c.i===sel);me&&fillPop(me)}}
+function fillPop(me){const p=pop,w=me.tyreWear||{},t=me.tyreTemps||{},ti=me.tyreInnerTemps||{},pr=me.tyreP||{},rg=REGS[S.format];
+ popEl.innerHTML=p.kind==='tyre'?`<b>${({fl:'FRONT LEFT',fr:'FRONT RIGHT',rl:'REAR LEFT',rr:'REAR RIGHT'})[p.k]}</b><br>Wear ${w[p.k]!=null?w[p.k].toFixed(1):'–'}% · Surface ${t[p.k]}° · Inner ${ti[p.k]}° · ${pr[p.k]||'–'} psi<br><span style="color:#9393a5">${ti[p.k]-t[p.k]>12?'Inner much hotter than surface: check camber/brake heat.':t[p.k]>122?'Overheating: ease the load on this tyre.':t[p.k]<70?'Cold: not at working temperature yet.':'In the working window.'}</span>`
+ :p.kind==='ers'?`<b>BATTERY</b><br>${me.ers}% stored · ${me.ersD}% deployed this lap · mode ${['OFF','MEDIUM','HOTLAP','OVERTAKE'][me.ersM]||'?'}<br><span style="color:#9393a5">${rg?rg.pu+'. ':''}${me.ers<20?'Low: harvest this lap.':me.ers>85?'Full: deploy it.':'Healthy.'}</span>`
+ :p.kind==='fuel'?`<b>FUEL</b><br>${me.ft} / ${me.fcap} kg · mix ${['lean','standard','rich','max'][me.fmix]||'?'}<br><span style="color:#9393a5">${me.f.toFixed(1)} laps of fuel in the tank.</span>`
+ :`<b>TYRES</b><br>${me.tc} · ${me.a} laps old<br><span style="color:#9393a5">Tap one tyre for its detail. Border colour = surface temperature, fill = grip left.</span>`}
+setInterval(draw,250);
+/* version-aware AI context + talk-anywhere controls */
+const dock=document.getElementById('apexDock');if(dock){const t=document.createElement('button');t.className='b g';t.id='aiTalk';t.textContent='🎙 TALK (T)';t.onclick=()=>{const f=document.getElementById('callFab');f&&f.click()};const sv=document.getElementById('aiSave');sv.after(t);
+ document.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='t'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!/INPUT|TEXTAREA|SELECT/.test((e.target||{}).tagName||'')){e.preventDefault();t.click()}});
+ const orig=window.hqAddMessage;if(typeof orig==='function')window.hqAddMessage=function(w,m){try{const a=document.getElementById('aiAns');if(a&&w==='HQ'){a.textContent='HQ: '+m;dock.classList.add('open')}}catch(e){}return orig.apply(this,arguments)}}
+})();
+</script>
 </body></html>
 <style id="apex-futuristic-engineer-hud">
 /* APEX FUTURE ENGINEER HUD — visual-only upgrade; telemetry and bridge logic untouched */
