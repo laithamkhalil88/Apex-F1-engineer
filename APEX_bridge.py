@@ -15,6 +15,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 ap = argparse.ArgumentParser()
 ap.add_argument('--udp', type=int, default=20778)
 ap.add_argument('--http', type=int, default=20780)
+ap.add_argument('--capture', action='store_true', help='save sample raw packets of every game/packet type to captures.jsonl (for adding older-game decoders)')
 ap.add_argument('--selftest', action='store_true', help='send synthetic test packets to this bridge')
 ap.add_argument('--page', default='', help='dashboard .html file (auto-detected next to this script)')
 A = ap.parse_args()
@@ -35,7 +36,9 @@ S = {'t': -1, 'tl': 0, 'me': 0, 'len': 0, 'yr': 0, 'rf': False, 'finish': False,
 D = [dict(lh=[], st=[], bl=0, wl=[], lastlap=-1) for _ in range(22)]
 
 # OpenAI credentials are held in process memory only; never write them to disk.
-AI_CONFIG = {'api_key': '', 'model': 'gpt-6'}
+AI_CONFIG = {'api_key': os.environ.get('OPENAI_API_KEY', ''), 'model': 'gpt-4.1'}
+CAP = {}; BAD = [0, 0]   # capture counters; validation failures [count, format]
+EVENTS = []   # recent race events (overtakes, penalties, fastest laps...) for the AI
 AI_LOCK = threading.Lock()   # derived per car
 
 
@@ -68,12 +71,17 @@ def parse(b):
     detected = detect_header(b)
     if not detected: return
     fmt, header = detected
+    pid0 = b[5] if header == 24 else b[6]
+    if A.capture and CAP.get((fmt, pid0), 0) < 3:
+        CAP[(fmt, pid0)] = CAP.get((fmt, pid0), 0) + 1
+        with open(os.path.join(DIR, 'captures.jsonl'), 'a') as cf: cf.write(json.dumps({'format': fmt, 'pid': pid0, 'len': len(b), 'hex': bytes(b).hex()}) + '\n')
+    if fmt in (2024, 2025, 2026) and BAD[0] >= 30 and BAD[1] == fmt: return
     # This bridge's proven payload decoder is the F1 25 layout. Other formats
     # are detected and reported, but are deliberately not mis-decoded.
-    if fmt != 2025:
+    if fmt not in (2024, 2025, 2026):
         with lock:
             FORMAT_STATUS.update(format=fmt, header=header, adapter='not-installed',
-                message=f'F1 {fmt} UDP detected. Its payload adapter is not yet validated; telemetry values are withheld to prevent incorrect readings.')
+                message=f'F1 {fmt} UDP detected. Its packet layout is not installed yet, so values are withheld instead of guessed. Run the bridge with --capture, play a lap, and send captures.jsonl to get the decoder added.')
             S['seen'] = time.time()
         return
     H = header
@@ -81,7 +89,11 @@ def parse(b):
     pid = b[6]
     with lock:
         ACTIVE_FORMAT = fmt
-        FORMAT_STATUS.update(format=fmt, header=header, adapter='validated-layout', message='F1 25 packet layout selected')
+        sh = 4 if fmt == 2024 else 0      # F1 24 damage packet has no tyre-blister block
+        FORMAT_STATUS.update(format=fmt, header=header,
+            adapter={2025: 'validated-layout', 2024: 'derived-f1-24-layout', 2026: 'assumed-f1-25-layout'}[fmt],
+            message={2025: 'F1 25 packet layout selected', 2024: 'F1 24 layout selected (F1 25 layout minus tyre blisters)',
+                     2026: 'F1 26 detected: using the F1 25 layout until real packets confirm it. Values are checked for plausibility.'}[fmt])
         S['me'], S['yr'], S['seen'] = b[27], b[1], time.time()
         S['pk'] += 1
         S['bytes'] += len(b)
@@ -101,6 +113,9 @@ def parse(b):
             S['wx'] = dict(w=b[H], tt=u('b', b, H + 1)[0], at=u('b', b, H + 2)[0], sc=b[H + 124],
                            yl=any(u('b', b, H + 19 + k * 5 + 4)[0] == 3 for k in range(nz)),
                            rain=b[H + 142] if b[H + 126] > 1 else (b[H + 134] if b[H + 126] > 0 else 0))
+            nf = min(b[H + 126], 8)
+            S['wx'].update(fc=[dict(m=b[H + 127 + k * 8 + 1], w=b[H + 127 + k * 8 + 2], r=b[H + 127 + k * 8 + 7]) for k in range(nf)],
+                           st=b[H + 6], pl=b[H + 13], left=u('H', b, H + 9)[0])
         elif pid == 2:   # lap data
             for i in range(22):
                 o = H + i * 57
@@ -111,9 +126,20 @@ def parse(b):
                 lm, ln = u('HB', b, o + 17)
                 C[i].update(ll=ll, cl=cl, s1=s1m + s1n * 60000, s2=s2m + s2n * 60000,
                             g=(gm + gmin * 60000) / 1000, gl=(lm + ln * 60000) / 1000, d=u('f', b, o + 20)[0],
-                            p=b[o + 32], l=b[o + 33], ps=b[o + 34], np=b[o + 35], sec=b[o + 36], pen=b[o + 38])
+                            p=b[o + 32], l=b[o + 33], ps=b[o + 34], np=b[o + 35], sec=b[o + 36], pen=b[o + 38],
+                            inv=b[o + 37], warn=b[o + 39], grid=b[o + 43], ds=b[o + 44], rs=b[o + 45], tp=round(u('f', b, o + 52)[0]))
         elif pid == 3:   # events
             code = bytes(b[H:H + 4]).decode('ascii', 'ignore')
+            ev = None
+            if code == 'FTLP': ev = dict(a=b[H + 4], v=round(u('f', b, H + 5)[0], 3))
+            elif code in ('RTMT', 'DTSV', 'SGSV'): ev = dict(a=b[H + 4])
+            elif code == 'PENA': ev = dict(a=b[H + 6], v=b[H + 8], k=b[H + 5])
+            elif code in ('OVTK', 'COLL'): ev = dict(a=b[H + 4], b=b[H + 5])
+            elif code == 'SCAR': ev = dict(a=b[H + 4], k=b[H + 5])
+            elif code == 'RDFL': ev = {}
+            if ev is not None:
+                EVENTS.append(dict(ev, c=code, t=round(time.time(), 1), l=S['cars'][ev.get('a', 0) % 22].get('l', 0)))
+                del EVENTS[:-30]
             if code == 'RDFL':
                 S['rf'] = True
             elif code in ('CHQF', 'SSTA', 'LGOT'):
@@ -141,21 +167,34 @@ def parse(b):
                 tm=dict(rl=temps[0], rr=temps[1], fl=temps[2], fr=temps[3])
                 im=dict(rl=inner[0], rr=inner[1], fl=inner[2], fr=inner[3])
                 C[i].update(spd=u('H', b, o)[0], gear=u('b', b, o + 15)[0], drs=b[o + 18], brakeTemp=max(bt),
-                            tyt=round(sum(temps) / 4), tyreTemps=tm, tyreInnerTemps=im, engineTemp=u('H', b, o + 38)[0])
+                            tyt=round(sum(temps) / 4), tyreTemps=tm, tyreInnerTemps=im, engineTemp=u('H', b, o + 38)[0],
+                            thr=round(u('f', b, o + 2)[0], 2), brk=round(u('f', b, o + 10)[0], 2), rpm=u('H', b, o + 16)[0],
+                            tyreP=dict(zip(('rl', 'rr', 'fl', 'fr'), (round(x, 1) for x in u('ffff', b, o + 40)))))
         elif pid == 7:   # car status
             for i in range(22):
                 o = H + i * 55
                 C[i].update(f=u('f', b, o + 13)[0], tc=COMP.get(b[o + 26], ''), a=b[o + 27],
-                            ers=round(u('f', b, o + 37)[0] / 4000000 * 100))
+                            ers=round(u('f', b, o + 37)[0] / 4000000 * 100),
+                            ft=round(u('f', b, o + 5)[0], 1), fcap=round(u('f', b, o + 9)[0], 1), fmix=b[o + 2], bb=b[o + 3],
+                            ersM=b[o + 41], drsA=b[o + 22], fia=u('b', b, o + 28)[0], ersD=round(u('f', b, o + 50)[0] / 4000000 * 100))
         elif pid == 10:  # damage
             for i in range(22):
-                o = H + i * 46
+                o = H + i * (46 - sh)
                 w = u('ffff', b, o)
                 # F1 25 tyre wear packet order: RL, RR, FL, FR. Preserve all four values.
                 C[i]['tyreWear'] = dict(rl=w[0], rr=w[1], fl=w[2], fr=w[3])
                 C[i]['w'] = sum(w) / 4
-                C[i]['damage'] = dict(frontWing=max(b[o + 28], b[o + 29]), rearWing=b[o + 30], floor=b[o + 31],
-                                      engine=b[o + 37], gearbox=b[o + 36])
+                C[i]['damage'] = dict(frontWing=max(b[o + 28 - sh], b[o + 29 - sh]), rearWing=b[o + 30 - sh], floor=b[o + 31 - sh],
+                                      engine=b[o + 37 - sh], gearbox=b[o + 36 - sh], diffuser=b[o + 32 - sh], sidepod=b[o + 33 - sh],
+                                      drsFault=b[o + 34 - sh], ersFault=b[o + 35 - sh], blown=b[o + 44 - sh], seized=b[o + 45 - sh])
+                C[i]['tyreDmg'] = list(b[o + 16:o + 20]); C[i]['brakeDmg'] = list(b[o + 20:o + 24])
+        if fmt != 2025:
+            bad = any(c.get('spd', 0) > 450 or c.get('w', 0) > 100.5 or not 0 <= c.get('ers', 0) <= 101 for c in C)
+            BAD[1] = fmt; BAD[0] = BAD[0] + 1 if bad else 0
+            if BAD[0] >= 30:
+                FORMAT_STATUS.update(adapter='failed-validation', message=f'F1 {fmt}: decoded values are implausible, so the layout differs from the one assumed. Values withheld. Run with --capture and send captures.jsonl.')
+                for c in C: c.clear()
+                return
         for i in range(22):
             if 'l' in C[i]:
                 derive(i, C[i])
@@ -178,7 +217,7 @@ def snapshot():
         age = time.time() - S['seen'] if S['seen'] else 999
         return {'t': S['t'], 'tl': S['tl'], 'me': S['me'], 'finish': S['finish'], 'len': S['len'], 'yr': S['yr'], 'rf': S['rf'], 'format': FORMAT_STATUS['format'], 'adapter': FORMAT_STATUS['adapter'], 'formatMessage': FORMAT_STATUS['message'],
                 'wx': S['wx'], 'ok': age < 3, 'pk': S['pk'], 'cnt': S['cnt'], 'last': S['last'], 'rate': S['rate'],
-                'age': round(age, 1), 'sim': S['sim'], 'bytes': S['bytes'], 'cars': cars}
+                'age': round(age, 1), 'ev': EVENTS[-25:], 'sim': S['sim'], 'bytes': S['bytes'], 'cars': cars}
 
 
 def choose_page():
@@ -203,6 +242,35 @@ def choose_page():
 APEX_PAGE = None
 
 
+def openai_post(url, payload, key, timeout=45):
+    req = urllib.request.Request(url, data=json.dumps(payload).encode('utf-8'),
+        headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}, method='POST')
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def openai_responses(key, model, messages, max_tokens=700, want_json=False):
+    """Responses API call that adapts to reasoning models and retries without unsupported options."""
+    p = {'model': model, 'input': messages, 'max_output_tokens': max_tokens}
+    if model.startswith(('gpt-5', 'o1', 'o3', 'o4')):
+        p['reasoning'] = {'effort': 'low'}; p['max_output_tokens'] = max(max_tokens, 3000)
+    if want_json: p['text'] = {'format': {'type': 'json_object'}}
+    for _ in range(3):
+        try:
+            return json.loads(openai_post('https://api.openai.com/v1/responses', p, key))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode('utf-8', 'replace')[:1200]
+            opt = next((k for k in ('reasoning', 'text') if k in p), None)
+            if exc.code == 400 and opt: p.pop(opt); continue
+            raise RuntimeError('OpenAI HTTP ' + str(exc.code) + ': ' + detail)
+    raise RuntimeError('OpenAI request failed')
+
+
+def reply_text(result):
+    return '\n'.join(part.get('text', '') for item in result.get('output', []) for part in item.get('content', [])
+                     if part.get('type') == 'output_text').strip()
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
@@ -214,13 +282,32 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = self.path.split('?')[0]
+        if route == '/ai/tts':
+            n = int(self.headers.get('Content-Length', 0) or 0)
+            try:
+                data = json.loads(self.rfile.read(min(n, 100_000)))
+                with AI_LOCK: key = AI_CONFIG['api_key']
+                if not key: raise ValueError('No OpenAI key configured')
+                audio = openai_post('https://api.openai.com/v1/audio/speech', {
+                    'model': 'gpt-4o-mini-tts', 'voice': str(data.get('voice') or 'ash')[:30],
+                    'input': str(data.get('text', ''))[:1500], 'response_format': 'mp3',
+                    'instructions': str(data.get('instructions', ''))[:800]}, key)
+                self.send_response(200); self.send_header('Content-Type', 'audio/mpeg')
+                self.send_header('Access-Control-Allow-Origin', '*'); self.send_header('Content-Length', str(len(audio)))
+                self.end_headers(); self.wfile.write(audio)
+            except Exception as e:
+                err = json.dumps({'error': str(e)}).encode()
+                self.send_response(502); self.send_header('Access-Control-Allow-Origin', '*')
+                self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(err)))
+                self.end_headers(); self.wfile.write(err)
+            return
         if route in ('/ai/config', '/ai'):
             n = int(self.headers.get('Content-Length', 0) or 0)
             try:
                 data = json.loads(self.rfile.read(min(n, 1_000_000)))
                 if route == '/ai/config':
                     key = str(data.get('apiKey', '')).strip()
-                    model = str(data.get('model', 'gpt-6')).strip()[:100] or 'gpt-6'
+                    model = str(data.get('model', 'gpt-4.1')).strip()[:100] or 'gpt-4.1'
                     if not key:
                         raise ValueError('API key is empty')
                     with AI_LOCK:
@@ -233,7 +320,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError('No OpenAI key configured. Save it in HQ Voice & AI settings first.')
                     model = str(data.get('model') or configured_model)[:100]
                     messages = []
-                    system = str(data.get('system') or 'You are HQ, a helpful assistant.')[:12000]
+                    system = str(data.get('system') or 'You are HQ, a helpful assistant.')[:30000]
                     messages.append({'role': 'system', 'content': system})
                     for item in data.get('history', [])[-10:]:
                         role = item.get('role') if isinstance(item, dict) else None
@@ -243,21 +330,9 @@ class Handler(BaseHTTPRequestHandler):
                     user_text = str(data.get('message', '')).strip()
                     if not user_text:
                         raise ValueError('Message is empty')
-                    messages.append({'role': 'user', 'content': user_text[:6000]})
-                    body = json.dumps({'model': model, 'input': messages, 'max_output_tokens': 500}).encode('utf-8')
-                    req = urllib.request.Request('https://api.openai.com/v1/responses', data=body,
-                        headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}, method='POST')
-                    try:
-                        with urllib.request.urlopen(req, timeout=35) as response:
-                            result = json.loads(response.read().decode('utf-8'))
-                    except urllib.error.HTTPError as exc:
-                        detail = exc.read().decode('utf-8', 'replace')[:1200]
-                        raise RuntimeError('OpenAI HTTP ' + str(exc.code) + ': ' + detail)
-                    chunks = []
-                    for item in result.get('output', []):
-                        for part in item.get('content', []):
-                            if part.get('type') == 'output_text': chunks.append(part.get('text', ''))
-                    answer = '\n'.join(x for x in chunks if x).strip()
+                    messages.append({'role': 'user', 'content': user_text[:30000]})
+                    result = openai_responses(key, model, messages, int(data.get('maxTokens') or 700), bool(data.get('json')))
+                    answer = reply_text(result)
                     if not answer: raise RuntimeError('OpenAI returned no text. Check model access and API response.')
                     payload = {'reply': answer, 'model': result.get('model', model)}
                 body = json.dumps(payload).encode('utf-8')
